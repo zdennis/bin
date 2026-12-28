@@ -1,0 +1,63 @@
+#!/usr/bin/env ruby
+
+require "optparse"
+require "open3"
+
+VERSION = "1.0.0"
+SCRIPT_NAME = File.basename(__FILE__)
+
+options = { force: false }
+
+OptionParser.new do |opts|
+  opts.banner = "Usage: #{SCRIPT_NAME} [options]"
+  opts.separator ""
+  opts.separator "Installs the latest MRI Ruby versions listed by `ruby-build -l` via rbenv,"
+  opts.separator "skipping versions that are already installed."
+  opts.separator ""
+  opts.separator "Options:"
+
+  opts.on("-f", "--force", "Reinstall versions even if already installed") do
+    options[:force] = true
+  end
+
+  opts.on("-h", "--help", "Show this help message") do
+    puts opts
+    exit
+  end
+
+  opts.on("-v", "--version", "Show version number") do
+    puts "#{SCRIPT_NAME} #{VERSION}"
+    exit
+  end
+end.parse!
+
+def capture_lines(*cmd)
+  output, status = Open3.capture2(*cmd)
+  abort "#{SCRIPT_NAME}: `#{cmd.join(' ')}` failed" unless status.success?
+  output.lines.map(&:strip)
+end
+
+available = capture_lines("ruby-build", "-l").grep(/\A\d/)
+installed = capture_lines("rbenv", "versions", "--bare")
+
+to_install = options[:force] ? available : available - installed
+
+if to_install.empty?
+  puts "All latest Ruby versions are already installed: #{available.join(', ')}"
+  exit
+end
+
+failed = []
+to_install.each do |version|
+  puts "==> Installing Ruby #{version}#{' (forced)' if options[:force]}"
+
+  cmd = ["rbenv", "install"]
+  cmd << "--force" if options[:force]
+  cmd << version
+  failed << version unless system(*cmd)
+end
+
+unless failed.empty?
+  warn "#{SCRIPT_NAME}: failed to install: #{failed.join(', ')}"
+  exit 1
+end
